@@ -65,7 +65,7 @@ export function StatusBadge({ status }: { status: OrderStatus }) {
 }
 
 export function PaymentBadge({ status }: { status: PaymentStatus }) {
-  const tone = status === 'Paid' ? 'green' : status === 'Pending' ? 'purple' : status === 'Failed' || status === 'Expired' ? 'red' : status === 'Refunded' ? 'neutral' : 'amber'
+  const tone = status === 'Paid' ? 'green' : status === 'Pending' ? 'purple' : status === 'Failed' || status === 'Expired' ? 'red' : status === 'Cancelled' || status === 'Refunded' ? 'neutral' : 'amber'
   const label = status === 'Unpaid' ? 'Unpaid' : status === 'Pending' ? 'Pending' : status
   return <Badge tone={tone}>{label}</Badge>
 }

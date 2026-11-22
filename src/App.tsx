@@ -30,7 +30,8 @@ function App() {
   const [form, setForm] = useState<OrderForm>(initialForm)
   const [orderRequestId, setOrderRequestId] = useState(() => crypto.randomUUID())
   const [orderSubmitting, setOrderSubmitting] = useState(false)
-  const [checkoutLoading, setCheckoutLoading] = useState(false)
+  const [checkoutPhase, setCheckoutPhase] = useState<'idle' | 'creating' | 'redirecting'>('idle')
+  const checkoutLoading = checkoutPhase !== 'idle'
   const [orderStep, setOrderStep] = useState(1)
   const [formError, setFormError] = useState('')
   const [uploadedFile, setUploadedFile] = useState<File | null>(null)
@@ -51,6 +52,7 @@ function App() {
   const [trackingReference, setTrackingReference] = useState('')
   const [trackingContact, setTrackingContact] = useState('')
   const [trackingError, setTrackingError] = useState('')
+  const [trackingUpdateError, setTrackingUpdateError] = useState('')
   const [loginEmail, setLoginEmail] = useState('')
   const [loginPassword, setLoginPassword] = useState('')
   const [showPassword, setShowPassword] = useState(false)
@@ -67,6 +69,7 @@ function App() {
     order.reference.toLowerCase() === trackingReference.trim().toLowerCase()
     && order.contactNumber.replace(/\D/g, '') === trackingContact.replace(/\D/g, ''),
   )
+  const trackedOrderId = trackedOrder?.id
   const unitPrice = getUnitPrice(pricing, form.service, form.paperSize, form.color)
   const total = unitPrice === null ? null : unitPrice * form.quantity
 
@@ -205,6 +208,40 @@ function App() {
   }, [page, paymentResultReference, paymentContact, paymentRefreshCount])
 
   useEffect(() => {
+    if (page !== 'track' || !trackedOrderId) return
+    let active = true
+    let timer: number | undefined
+    const refresh = async () => {
+      try {
+        const result = await apiRequest<{ order: PrintOrder }>('/orders/track', {
+          method: 'POST',
+          body: JSON.stringify({ reference: trackingReference, contactNumber: trackingContact }),
+        })
+        if (!active) return
+        setOrders((previous) => {
+          const current = previous.find((order) => order.id === result.order.id)
+          if (!current) return [result.order, ...previous]
+          if (current.status === result.order.status
+            && current.paymentStatus === result.order.paymentStatus
+            && current.paymentReference === result.order.paymentReference
+            && current.paidAt === result.order.paidAt) return previous
+          return previous.map((order) => order.id === result.order.id ? result.order : order)
+        })
+        setTrackingUpdateError('')
+      } catch {
+        if (active) setTrackingUpdateError('Live updates are temporarily unavailable. Retrying automatically.')
+      } finally {
+        if (active) timer = window.setTimeout(() => void refresh(), 5000)
+      }
+    }
+    timer = window.setTimeout(() => void refresh(), 5000)
+    return () => {
+      active = false
+      if (timer !== undefined) window.clearTimeout(timer)
+    }
+  }, [page, trackedOrderId, trackingReference, trackingContact])
+
+  useEffect(() => {
     if (!toast) return
     const timer = window.setTimeout(() => setToast(''), 3500)
     return () => window.clearTimeout(timer)
@@ -333,7 +370,8 @@ function App() {
   }
 
   async function beginCheckout(order: PrintOrder) {
-    setCheckoutLoading(true)
+    if (checkoutLoading) return
+    setCheckoutPhase('creating')
     setToast('')
     try {
       window.sessionStorage.setItem(`printhub:${order.reference}`, order.contactNumber)
@@ -341,13 +379,15 @@ function App() {
         method: 'POST',
         body: JSON.stringify({ reference: order.reference, contactNumber: order.contactNumber }),
       })
-      if (new URL(result.checkoutUrl).hostname !== 'checkout.paymongo.com') {
-        throw new Error('The payment provider returned an invalid checkout link.')
+      if (new URL(result.checkoutUrl).protocol !== 'https:') {
+        throw new Error('The payment provider returned an insecure checkout link.')
       }
+      setCheckoutPhase('redirecting')
+      await new Promise((resolve) => window.setTimeout(resolve, 350))
       window.location.assign(result.checkoutUrl)
     } catch (error) {
+      setCheckoutPhase('idle')
       setToast(error instanceof Error ? error.message : 'Could not start GCash checkout.')
-      setCheckoutLoading(false)
     }
   }
 
@@ -541,8 +581,55 @@ function App() {
   }
   function renderConfirmation() {
     if (!confirmedOrder) return <main className="standalone-page"><EmptyState title="No recent order found" description="Start a new order to receive a reference code." action={<Button onClick={startOrder}>Start an order</Button>} /></main>
+    if (checkoutPhase !== 'idle') {
+      const redirecting = checkoutPhase === 'redirecting'
+      return (
+        <div className="customer-shell">
+          <header className="simple-header"><Logo small /></header>
+          <main className="confirmation-page payment-page page-width">
+            <section className="payment-state-card" aria-live="polite">
+              <span className="payment-spinner" aria-hidden="true" />
+              <span className="eyebrow">{redirecting ? 'Secure handoff' : 'Preparing checkout'}</span>
+              <h1>{redirecting ? 'Opening GCash checkout.' : 'Connecting securely.'}</h1>
+              <p className="confirmation-intro">{redirecting ? 'You’re being redirected to Xendit to complete your payment. Keep this page open until checkout loads.' : 'We’re preparing your secure GCash payment. This usually takes a few seconds.'}</p>
+              <div className="payment-state-amount"><span>Amount due</span><b>{formatCurrency(confirmedOrder.total)}</b></div>
+              <p className="payment-security-note"><Icon name="shield" size={16} /> Your payment details are handled by Xendit. PrintHub never receives your GCash PIN.</p>
+            </section>
+          </main>
+          <footer className="simple-footer">Secure checkout · GCash via Xendit TEST mode</footer>
+        </div>
+      )
+    }
     return (
-      <div className="customer-shell"><header className="simple-header"><button className="back-link" onClick={() => navigate('home')}><Icon name="arrow" size={17} /> Home</button><Logo small /><button className="simple-help" onClick={() => navigate('track')}>Track an order</button></header><main className="confirmation-page page-width"><div className="success-illustration"><span><Icon name="check" size={34} /></span><i>✦</i><i>♡</i></div><span className="eyebrow">Your order is saved</span><h1>Thanks, {confirmedOrder.customerName.split(' ')[0]}! <span>One last step.</span></h1><p className="confirmation-intro">Your order is saved. Complete secure GCash checkout in PayMongo test mode to confirm it for printing.</p><div className="reference-card"><span>YOUR ORDER REFERENCE</span><div><b>{confirmedOrder.reference}</b><button className="copy-button" onClick={async () => { try { await navigator.clipboard.writeText(confirmedOrder.reference); setToast('Order reference copied.') } catch { setToast('Copy is unavailable here. Please select the reference to copy it.') } }} aria-label="Copy order reference"><Icon name="copy" size={17} /> Copy</button></div></div><div className="confirmation-details"><div><span>Final printing price</span><b className="confirmation-amount">{formatCurrency(confirmedOrder.total)}</b></div><div><span>Payment status</span><PaymentBadge status={confirmedOrder.paymentStatus} /></div></div><div className="payment-instructions"><span className="panel-icon"><Icon name="wallet" /></span><div><b>GCash via PayMongo TEST mode</b><p>No real money is charged. Only a verified PayMongo test webhook confirms payment and allows the shop to begin printing.</p></div></div><div className="confirmation-actions"><Button disabled={checkoutLoading} onClick={() => void beginCheckout(confirmedOrder)}><Icon name="wallet" size={17} />{checkoutLoading ? 'Connecting…' : 'Pay with GCash'}</Button><Button variant="secondary" onClick={() => { setTrackingReference(confirmedOrder.reference); setTrackingContact(confirmedOrder.contactNumber); navigate('track') }}>Track this order</Button></div><p className="confirmation-footnote"><Icon name="info" size={15} /> Returning from checkout does not prove payment. PrintHub checks the verified payment status with PayMongo.</p></main><footer className="simple-footer">Micah's Printing Shop · GCash test checkout</footer></div>
+      <div className="customer-shell">
+        <header className="simple-header">
+          <button className="back-link" onClick={() => navigate('home')}><Icon name="arrow" size={17} /> Home</button>
+          <Logo small />
+          <button className="simple-help" onClick={() => navigate('track')}>Track an order</button>
+        </header>
+        <main className="confirmation-page payment-page page-width">
+          <span className="eyebrow">Order saved · secure checkout</span>
+          <h1>Review your <span>payment.</span></h1>
+          <p className="confirmation-intro">Hi {confirmedOrder.customerName.split(' ')[0]}, choose the secure GCash checkout to confirm your printing order.</p>
+          <section className="payment-summary-card" aria-label="Payment summary">
+            <span>AMOUNT DUE</span>
+            <b className="payment-total">{formatCurrency(confirmedOrder.total)}</b>
+            <div className="payment-reference-line"><span>Order reference</span><b>{confirmedOrder.reference}</b></div>
+          </section>
+          <section className="payment-method-card" aria-label="Selected payment method">
+            <span className="gcash-mark" aria-hidden="true"><b>G</b></span>
+            <span className="payment-method-copy"><b>GCash</b><span>Mobile wallet · Philippines</span></span>
+            <span className="payment-selected"><Icon name="check" size={14} /> Selected</span>
+          </section>
+          <div className="payment-security-note"><Icon name="shield" size={16} /><span><b>Secure checkout with Xendit</b><br />You’ll continue to Xendit’s secure payment page. PrintHub never asks for your GCash PIN.</span></div>
+          <div className="confirmation-actions payment-actions">
+            <Button disabled={checkoutLoading} onClick={() => void beginCheckout(confirmedOrder)}><Icon name="wallet" size={17} /> Continue to GCash</Button>
+            <Button variant="secondary" onClick={() => { setTrackingReference(confirmedOrder.reference); setTrackingContact(confirmedOrder.contactNumber); navigate('track') }}>Not now</Button>
+          </div>
+          <p className="confirmation-footnote"><Icon name="info" size={15} /> Payment is confirmed only after the server verifies the result with Xendit.</p>
+        </main>
+        <footer className="simple-footer">Micah’s Printing Shop · GCash via Xendit TEST mode</footer>
+      </div>
     )
   }
 
@@ -552,33 +639,53 @@ function App() {
     const paid = status === 'Paid'
     const expired = status === 'Expired'
     const failed = status === 'Failed'
-    const cancelled = queryStatus === 'cancelled' && !paid
-    const title = paid ? 'Payment confirmed.' : expired ? 'Checkout expired.' : failed ? 'Payment didn’t go through.' : cancelled ? 'Checkout cancelled.' : 'Payment confirmation is pending.'
+    const cancelled = status === 'Cancelled' || (queryStatus === 'cancelled' && !paid && !expired && !failed)
+    const title = paid ? 'Payment confirmed.' : expired ? 'Checkout expired.' : failed ? 'Payment didn’t go through.' : cancelled ? 'Checkout cancelled.' : paymentStatusLoading ? 'Checking your payment.' : 'Payment confirmation is pending.'
     const message = paid
-      ? 'PayMongo confirmed your GCash test payment. Your order is now paid and the shop can start printing.'
+      ? 'Xendit confirmed your GCash test payment. Your order is now paid and the shop can start printing.'
       : expired
-        ? 'This checkout session expired before a successful payment. You can safely start a new test checkout.'
+        ? 'This Xendit payment request expired before a successful payment. You can safely start a new test checkout.'
         : failed
-          ? 'PayMongo did not confirm a successful payment. Your order remains unpaid; you can retry with the test checkout.'
+          ? 'Xendit did not confirm a successful payment. Your order remains unpaid; you can retry with the test checkout.'
           : cancelled
-            ? 'You returned without completing checkout. Your order remains unpaid and has not entered the print queue.'
-            : 'We’re checking with PayMongo. Your order will remain pending until the server verifies payment.'
-    return <div className="customer-shell"><header className="simple-header"><button className="back-link" onClick={() => navigate('home')}><Icon name="arrow" size={17} /> Home</button><Logo small /><button className="simple-help" onClick={() => navigate('track')}>Track order</button></header><main className="confirmation-page payment-result-page page-width"><div className={`success-illustration${paid ? '' : ' payment-pending-icon'}`}><span><Icon name={paid ? 'check' : expired || failed ? 'close' : 'clock'} size={32} /></span></div><span className="eyebrow">PayMongo · TEST mode</span><h1>{title}</h1><p className="confirmation-intro">{message}</p>
-      {!paymentResultReference && <p className="form-error-banner"><Icon name="info" size={16} />No order reference was included in the return URL.</p>}
-      {paymentResultReference && <div className="reference-card"><span>YOUR ORDER REFERENCE</span><div><b>{paymentResultReference}</b><button className="copy-button" onClick={async () => { try { await navigator.clipboard.writeText(paymentResultReference); setToast('Order reference copied.') } catch { setToast('Copy is unavailable here. Select the reference to copy it.') } }}><Icon name="copy" size={16} /> Copy</button></div></div>}
-      {!paymentContact && paymentResultReference && <form className="payment-verify-form" onSubmit={(event) => { event.preventDefault(); if (!paymentContactInput.trim()) { setPaymentResultError('Enter the contact number used for this order.'); return } window.sessionStorage.setItem(`printhub:${paymentReferenceInput}`, paymentContactInput); setPaymentContact(paymentContactInput); setPaymentRefreshCount((count) => count + 1) }}><Field label="Order contact number" required hint="Required to privately retrieve your order status."><input className="input" inputMode="tel" value={paymentContactInput} onChange={(event) => setPaymentContactInput(event.target.value)} placeholder="Enter the number used for this order" /></Field><Button type="submit">Check payment status <Icon name="arrow" size={16} /></Button></form>}
-      {paymentResultOrder && <div className="confirmation-details"><div><span>Final amount</span><b className="confirmation-amount">{formatCurrency(paymentResultOrder.total)}</b></div><div><span>Verified payment status</span><PaymentBadge status={paymentResultOrder.paymentStatus} /></div></div>}
-      {paymentStatusLoading && <p className="payment-checking" role="status"><Icon name="clock" size={16} /> Checking payment with PayMongo…</p>}
-      {paymentResultError && <p className="form-error-banner" role="alert"><Icon name="info" size={16} />{paymentResultError}</p>}
-      <div className="confirmation-actions">{paid ? <Button onClick={() => { if (paymentResultOrder) { setTrackingReference(paymentResultOrder.reference); setTrackingContact(paymentResultOrder.contactNumber) } navigate('track') }}>Track paid order <Icon name="arrow" size={16} /></Button> : paymentContact && paymentResultOrder?.status === 'Pending Payment' && ['Unpaid', 'Pending', 'Failed', 'Expired'].includes(paymentResultOrder.paymentStatus) ? <Button disabled={checkoutLoading || paymentStatusLoading} onClick={() => void beginCheckout(paymentResultOrder)}><Icon name="wallet" size={16} />{checkoutLoading ? 'Connecting…' : failed || expired ? 'Retry GCash checkout' : 'Continue with GCash'}</Button> : null}
-      {paymentContact && !paid && <Button variant="secondary" disabled={paymentStatusLoading} onClick={() => setPaymentRefreshCount((count) => count + 1)}>Refresh payment status</Button>}
-      <Button variant="quiet" onClick={() => navigate('track')}>Track order</Button></div>
-      <p className="confirmation-footnote"><Icon name="shield" size={15} /> The return page never marks an order paid; only server-verified PayMongo status does.</p></main><footer className="simple-footer">GCash test payments only · No real funds are charged</footer></div>
+            ? 'You returned without completing checkout. The server has not confirmed payment, so your order remains out of the print queue.'
+            : 'We’re checking with Xendit. Your order will remain pending until the server verifies payment.'
+    const stateClass = paid ? 'is-success' : expired || failed || cancelled ? 'is-failed' : 'is-pending'
+    return (
+      <div className="customer-shell">
+        <header className="simple-header">
+          <button className="back-link" onClick={() => navigate('home')}><Icon name="arrow" size={17} /> Home</button>
+          <Logo small />
+          <button className="simple-help" onClick={() => navigate('track')}>Track order</button>
+        </header>
+        <main className="confirmation-page payment-page payment-result-page page-width">
+          <section className={`payment-state-card ${stateClass}`} aria-live="polite">
+            <span className={`payment-state-icon${paymentStatusLoading && !paid ? ' is-spinning' : ''}`}><Icon name={paid ? 'check' : expired || failed || cancelled ? 'close' : 'clock'} size={28} /></span>
+            <span className="eyebrow">{paid ? 'Verified by Xendit' : expired ? 'Payment link expired' : failed ? 'Payment not completed' : cancelled ? 'Checkout cancelled' : 'Waiting for confirmation'}</span>
+            <h1>{title}</h1>
+            <p className="confirmation-intro">{message}</p>
+            {paymentStatusLoading && <p className="payment-checking" role="status"><Icon name="clock" size={16} /> Checking securely with Xendit…</p>}
+          </section>
+          {!paymentResultReference && <p className="form-error-banner"><Icon name="info" size={16} />No order reference was included in the return URL.</p>}
+          {paymentResultReference && <div className="reference-card"><span>YOUR ORDER REFERENCE</span><div><b>{paymentResultReference}</b><button className="copy-button" onClick={async () => { try { await navigator.clipboard.writeText(paymentResultReference); setToast('Order reference copied.') } catch { setToast('Copy is unavailable here. Select the reference to copy it.') } }}><Icon name="copy" size={16} /> Copy</button></div></div>}
+          {!paymentContact && paymentResultReference && <form className="payment-verify-form" onSubmit={(event) => { event.preventDefault(); if (!paymentContactInput.trim()) { setPaymentResultError('Enter the contact number used for this order.'); return } window.sessionStorage.setItem(`printhub:${paymentReferenceInput}`, paymentContactInput); setPaymentContact(paymentContactInput); setPaymentRefreshCount((count) => count + 1) }}><Field label="Order contact number" required hint="Required to privately retrieve your order status."><input className="input" inputMode="tel" value={paymentContactInput} onChange={(event) => setPaymentContactInput(event.target.value)} placeholder="Enter the number used for this order" /></Field><Button type="submit">Check payment status <Icon name="arrow" size={16} /></Button></form>}
+          {paymentResultOrder && <div className="confirmation-details"><div><span>Amount</span><b className="confirmation-amount">{formatCurrency(paymentResultOrder.total)}</b></div><div><span>Payment status</span><PaymentBadge status={paymentResultOrder.paymentStatus} /></div></div>}
+          {paymentResultError && <p className="form-error-banner" role="alert"><Icon name="info" size={16} />{paymentResultError}</p>}
+          <div className="confirmation-actions payment-actions">
+            {paid ? <Button onClick={() => { if (paymentResultOrder) { setTrackingReference(paymentResultOrder.reference); setTrackingContact(paymentResultOrder.contactNumber) } navigate('track') }}>Track paid order <Icon name="arrow" size={16} /></Button> : paymentContact && paymentResultOrder?.status === 'Pending Payment' && ['Unpaid', 'Pending', 'Failed', 'Expired', 'Cancelled'].includes(paymentResultOrder.paymentStatus) ? <Button disabled={checkoutLoading || paymentStatusLoading} onClick={() => void beginCheckout(paymentResultOrder)}><Icon name="wallet" size={16} />{checkoutLoading ? 'Connecting…' : failed || expired || status === 'Cancelled' ? 'Retry GCash checkout' : 'Continue with GCash'}</Button> : null}
+            {paymentContact && !paid && <Button variant="secondary" disabled={paymentStatusLoading} onClick={() => setPaymentRefreshCount((count) => count + 1)}>Check payment again</Button>}
+            <Button variant={paid ? 'quiet' : 'secondary'} onClick={() => navigate('track')}>Track order</Button>
+          </div>
+          <p className="confirmation-footnote"><Icon name="shield" size={15} /> Payment is successful only after backend verification with Xendit.</p>
+        </main>
+        <footer className="simple-footer">GCash via Xendit TEST mode · No real funds are charged</footer>
+      </div>
+    )
   }
 
   function renderTracking() {
     const canPay = trackedOrder?.status === 'Pending Payment'
-      && ['Unpaid', 'Pending', 'Failed', 'Expired'].includes(trackedOrder.paymentStatus)
+      && ['Unpaid', 'Pending', 'Failed', 'Expired', 'Cancelled'].includes(trackedOrder.paymentStatus)
     return (
       <div className="customer-shell">
         <header className="simple-header"><button className="back-link" onClick={() => navigate('home')}><Icon name="arrow" size={17} /> Back to home</button><Logo small /><button className="simple-help" onClick={startOrder}>New order</button></header>
@@ -594,6 +701,7 @@ function App() {
                 body: JSON.stringify({ reference: trackingReference, contactNumber: trackingContact }),
               })
               setOrders((previous) => [result.order, ...previous.filter((order) => order.id !== result.order.id)])
+              setTrackingUpdateError('')
             } catch (error) {
               setTrackingError(error instanceof Error ? error.message : 'Could not retrieve this order.')
             } finally {
@@ -609,9 +717,10 @@ function App() {
             <section className="tracked-order panel">
               <div className="tracked-header"><div><span className="eyebrow">Order details</span><h2>{trackedOrder.reference}</h2><span className="table-subtext">Placed {new Date(trackedOrder.createdAt).toLocaleString()}</span></div><StatusBadge status={trackedOrder.status} /></div>
               <div className="tracked-summary"><div><span>Service</span><b>{trackedOrder.service}</b></div><div><span>Paper & color</span><b>{trackedOrder.paperSize} · {trackedOrder.color}</b></div><div><span>Quantity</span><b>{trackedOrder.quantity} {quantityUnit(trackedOrder.service, trackedOrder.quantity)}</b></div><div><span>Final agreed price</span><b>{formatCurrency(trackedOrder.total)}</b></div><div><span>Payment</span><PaymentBadge status={trackedOrder.paymentStatus} /></div></div>
+              <p className={`tracking-live-status${trackingUpdateError ? ' has-error' : ''}`} role="status">{trackingUpdateError || 'Order progress updates automatically every few seconds.'}</p>
               <h3 className="timeline-heading">Order progress</h3>
               <OrderTimeline order={trackedOrder} />
-              {canPay && <div className="tracking-payment-action"><p className="tracking-tip"><Icon name="info" size={16} /> Your order stays out of the print queue until PayMongo confirms a successful payment.</p><Button disabled={checkoutLoading} onClick={() => void beginCheckout(trackedOrder)}><Icon name="wallet" size={17} />{checkoutLoading ? 'Connecting to GCash…' : trackedOrder.paymentStatus === 'Failed' || trackedOrder.paymentStatus === 'Expired' ? 'Retry GCash payment' : 'Continue to GCash payment'}</Button></div>}
+              {canPay && <div className="tracking-payment-action"><p className="tracking-tip"><Icon name="info" size={16} /> Your order stays out of the print queue until Xendit confirms a successful payment.</p><Button disabled={checkoutLoading} onClick={() => void beginCheckout(trackedOrder)}><Icon name="wallet" size={17} />{checkoutLoading ? 'Connecting to GCash…' : trackedOrder.paymentStatus === 'Failed' || trackedOrder.paymentStatus === 'Expired' || trackedOrder.paymentStatus === 'Cancelled' ? 'Retry GCash payment' : 'Continue to GCash payment'}</Button></div>}
             </section>
           )}
         </main>
@@ -627,7 +736,7 @@ function App() {
       <aside className="sidebar"><div className="sidebar-brand"><button onClick={() => navigate('dashboard')}><Logo /></button><button className="sidebar-close" onClick={() => setMobileNavOpen(false)} aria-label="Close menu"><Icon name="close" /></button></div><div className="sidebar-label">WORKSPACE</div><nav className="sidebar-nav" aria-label="Staff navigation">{navItems.map((item) => <button key={item.page} className={`sidebar-link${page === item.page || (page === 'order-detail' && item.page === 'orders') ? ' active' : ''}`} onClick={() => navigate(item.page)}><Icon name={item.icon} size={19} /><span>{item.label}</span>{item.page === 'orders' && <span className="nav-count">{orders.filter((order) => order.status === 'Pending Payment').length}</span>}</button>)}</nav><div className="sidebar-bottom"><div className="sidebar-help"><span className="help-avatar"><Icon name="heart" size={17} /></span><b>Need a hand?</b><span>Your shop team is here to help.</span></div><button className="sidebar-link logout-link" onClick={logout}><Icon name="logout" size={19} /><span>Sign out</span></button><span className="sidebar-version">PrintHub · TEST workspace</span></div></aside>
       {mobileNavOpen && <button className="nav-backdrop" aria-label="Close navigation" onClick={() => setMobileNavOpen(false)} />}
       <main className="staff-main"><header className="staff-header"><div className="staff-title-wrap"><button className="mobile-menu" onClick={() => setMobileNavOpen(true)} aria-label="Open navigation"><Icon name="menu" /></button><div><span className="header-kicker">PRINT SHOP WORKSPACE</span><h1>{pageTitle}</h1></div></div><div className="staff-user"><span className="user-avatar">{currentUser?.name.slice(0, 1).toUpperCase() ?? 'M'}</span><span><b>{currentUser?.name}</b><small>{currentUser?.role}</small></span><button className="user-menu-button" onClick={logout} aria-label="Sign out"><Icon name="logout" size={17} /></button></div></header>
-        <div className="staff-content"><div className="demo-notice"><Icon name="info" size={16} /><span><b>PayMongo TEST mode</b> — orders and pricing are stored by the local API; no real payments are processed.</span></div>
+        <div className="staff-content"><div className="demo-notice"><Icon name="info" size={16} /><span><b>Xendit TEST mode</b> — orders and pricing are stored by the local API; no real payments are processed.</span></div>
           {page === 'dashboard' && renderDashboard()}
           {page === 'orders' && <section className="content-card"><div className="content-card-heading"><div><h2>Incoming orders</h2><p>Review customer requests and manage their progress.</p></div><Badge tone="pink">{orders.filter((order) => order.status === 'Pending Payment').length} need payment</Badge></div><OrderTable orders={orders} onView={openOrder} /></section>}
           {page === 'history' && <section className="content-card"><div className="content-card-heading"><div><h2>All order records</h2><p>Search orders, review payment records, and filter by date.</p></div><Badge>{orders.length} total</Badge></div><OrderTable orders={orders} onView={openOrder} mode="history" /></section>}
@@ -672,10 +781,10 @@ function App() {
           <section className="content-card detail-card">
             <div className="content-card-heading"><div><h2>Attached file</h2><p>Protected upload · staff access only.</p></div></div>
             <div className="file-card"><span className="file-icon"><Icon name="file" size={22} /></span><div><b>{currentOrder.fileName || 'No file attached'}</b><span>Stored privately on the PrintHub server</span></div><button className="icon-button" aria-label="Download order file" onClick={() => void downloadOrderFile(currentOrder)}><Icon name="download" /></button></div>
-            <div className="content-card-heading payment-heading"><div><h2>PayMongo payment</h2><p>Only a verified test-mode payment can mark this order paid.</p></div>{currentOrder.paymentStatus === 'Paid' && <Badge tone="green"><Icon name="check" size={13} /> Verified</Badge>}</div>
+            <div className="content-card-heading payment-heading"><div><h2>Xendit payment</h2><p>Only a verified test-mode payment can mark this order paid.</p></div>{currentOrder.paymentStatus === 'Paid' && <Badge tone="green"><Icon name="check" size={13} /> Verified</Badge>}</div>
             {currentOrder.paymentStatus === 'Paid'
-              ? <div className="payment-record"><span className="record-icon"><Icon name="check" size={18} /></span><div><b>GCash · PayMongo TEST</b><span>{currentOrder.paymentReference ? `Payment ${currentOrder.paymentReference} · ` : ''}{currentOrder.paidAt ? new Date(currentOrder.paidAt).toLocaleString() : 'Confirmed by PayMongo webhook'}</span><strong>{formatCurrency(currentOrder.total)} · Verified by server</strong></div></div>
-              : <div className="unpaid-record"><span><Icon name="info" size={17} /></span><div><b>Payment {currentOrder.paymentStatus}</b><p>The order cannot enter the print queue until PayMongo verifies a successful GCash payment.</p></div></div>}
+              ? <div className="payment-record"><span className="record-icon"><Icon name="check" size={18} /></span><div><b>GCash · Xendit TEST</b><span>{currentOrder.paymentReference ? `Payment ${currentOrder.paymentReference} · ` : ''}{currentOrder.paidAt ? new Date(currentOrder.paidAt).toLocaleString() : 'Confirmed by Xendit payment status'}</span><strong>{formatCurrency(currentOrder.total)} · Verified by server</strong></div></div>
+              : <div className="unpaid-record"><span><Icon name="info" size={17} /></span><div><b>Payment {currentOrder.paymentStatus}</b><p>The order cannot enter the print queue until Xendit verifies a successful GCash payment.</p></div></div>}
           </section>
           <section className="content-card detail-card detail-timeline-card"><div className="content-card-heading"><div><h2>Order progress</h2><p>Paid orders only can move into printing.</p></div></div><OrderTimeline order={currentOrder} /><div className="order-action-row">{nextStatus && (nextStatus === 'Cancelled' || currentOrder.paymentStatus === 'Paid') ? <Button variant={nextStatus === 'Cancelled' ? 'secondary' : 'primary'} onClick={() => changeOrderStatus(currentOrder, nextStatus)}>{nextStatus === 'Processing' ? 'Start printing' : nextStatus === 'Ready for Pickup' ? 'Mark ready for pickup' : nextStatus === 'Completed' ? 'Mark completed' : 'Cancel unpaid order'} <Icon name="arrow" size={16} /></Button> : currentOrder.status === 'Completed' || currentOrder.status === 'Cancelled' ? <StatusBadge status={currentOrder.status} /> : <Button variant="secondary" disabled>Awaiting verified GCash payment</Button>}</div></section>
         </div>

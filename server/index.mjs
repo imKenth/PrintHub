@@ -1,17 +1,17 @@
 import { createServer } from 'node:http'
 import { createHash, randomBytes, randomUUID, timingSafeEqual } from 'node:crypto'
-import { mkdirSync, readFileSync } from 'node:fs'
+import { mkdirSync } from 'node:fs'
 import { mkdir, readFile, writeFile, unlink } from 'node:fs/promises'
 import { existsSync } from 'node:fs'
 import { dirname, extname, join, relative, resolve, sep } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { DatabaseSync } from 'node:sqlite'
 import { ACCEPTED_DOCUMENT_TYPES, ACCEPTED_FILE_TYPES, DEFAULT_PRICING, MAX_FILE_SIZE, PAPER_SIZES, SERVICES } from './shared-data.mjs'
-import { assertTestModeSession, getPaymentConfig, HttpError, normalizeAppBaseUrl, paidGcashPayment, paymongoRequest, verifyWebhookSignature } from './paymongo.mjs'
+import { loadRootEnv } from './env.mjs'
+import { formatXenditConfiguration, getPaymentConfig, HttpError, normalizeAppBaseUrl, verifyCallbackToken, xenditRequest } from './xendit.mjs'
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 const distDir = join(root, 'dist')
-const envPath = join(root, '.env')
 const MAX_BODY_BYTES = 16 * 1024 * 1024
 const SESSION_COOKIE = 'printhub_session'
 const contentTypes = {
@@ -70,16 +70,6 @@ async function serveFrontend(request, response, pathname) {
       return
     }
     throw error
-  }
-}
-
-function loadEnvFile() {
-  if (!existsSync(envPath)) return
-  for (const line of readFileSync(envPath, 'utf8').split(/\r?\n/)) {
-    const match = line.match(/^\s*([A-Za-z_][A-Za-z0-9_]*)\s*=\s*(.*?)\s*$/)
-    if (match && process.env[match[1]] === undefined) {
-      process.env[match[1]] = match[2].replace(/^(['"])(.*)\1$/, '$2')
-    }
   }
 }
 
@@ -145,7 +135,7 @@ function normalizeOrder(row) {
     total: row.total,
     paymentStatus: row.payment_status,
     paymentMethod: row.payment_status === 'Paid' ? 'GCash' : undefined,
-    paymentReference: row.payment_id || undefined,
+    paymentReference: row.payment_id || row.payment_request_id || undefined,
     paidAt: row.paid_at || undefined,
     status: row.status,
     createdAt: row.created_at,
@@ -202,7 +192,7 @@ function createDatabase(dbPath) {
       file_path TEXT NOT NULL, unit_price REAL NOT NULL, total REAL NOT NULL,
       payment_status TEXT NOT NULL DEFAULT 'Unpaid',
       status TEXT NOT NULL DEFAULT 'Pending Payment',
-      checkout_session_id TEXT, checkout_url TEXT, payment_id TEXT, paid_at TEXT,
+      payment_request_id TEXT, checkout_url TEXT, payment_create_key TEXT, payment_id TEXT, paid_at TEXT,
       created_at TEXT NOT NULL
     );
     CREATE TABLE IF NOT EXISTS staff_sessions (
@@ -212,6 +202,17 @@ function createDatabase(dbPath) {
       event_id TEXT PRIMARY KEY, processed_at TEXT NOT NULL
     );
   `)
+  const orderColumns = new Set(db.prepare('PRAGMA table_info(orders)').all().map((column) => column.name))
+  if (orderColumns.has('checkout_session_id') && !orderColumns.has('payment_request_id')) {
+    db.exec('ALTER TABLE orders RENAME COLUMN checkout_session_id TO payment_request_id')
+    db.exec(`UPDATE orders SET payment_request_id = NULL, checkout_url = NULL,
+      payment_status = CASE WHEN payment_request_id IS NOT NULL AND payment_status NOT IN ('Paid', 'Refunded')
+        THEN 'Failed' ELSE payment_status END`)
+  }
+  if (!orderColumns.has('payment_request_id') && !orderColumns.has('checkout_session_id')) {
+    db.exec('ALTER TABLE orders ADD COLUMN payment_request_id TEXT')
+  }
+  if (!orderColumns.has('payment_create_key')) db.exec('ALTER TABLE orders ADD COLUMN payment_create_key TEXT')
   const insertPrice = db.prepare(`INSERT OR IGNORE INTO pricing_rules
     (id, service, paper_size, black_and_white, color, active) VALUES (?, ?, ?, ?, ?, 1)`)
   db.exec('BEGIN')
@@ -296,44 +297,82 @@ function getCustomerOrder(db, reference, contactNumber) {
   return row
 }
 
-function applyPaidSession(db, order, session) {
-  const paidPayment = paidGcashPayment(session, Math.round(order.total * 100))
-  if (!paidPayment) return null
-  const paymentId = paidPayment.id
-  const paidAt = new Date().toISOString()
-  db.prepare(`UPDATE orders SET payment_status = 'Paid', status = 'Paid', payment_id = ?, paid_at = ?
-    WHERE reference = ? AND checkout_session_id = ? AND payment_status != 'Paid'`)
-    .run(paymentId, paidAt, order.reference, session.id)
-  return paidPayment
+const xenditPaymentStatuses = {
+  REQUIRES_ACTION: 'Pending',
+  SUCCEEDED: 'Paid',
+  FAILED: 'Failed',
+  EXPIRED: 'Expired',
+  CANCELED: 'Cancelled',
+}
+
+function assertPaymentRequestMatches(order, paymentRequest) {
+  if (paymentRequest.reference_id !== order.reference
+    || paymentRequest.payment_request_id !== order.payment_request_id
+    || paymentRequest.country !== 'PH'
+    || paymentRequest.currency !== 'PHP'
+    || paymentRequest.channel_code !== 'GCASH'
+    || Math.round(Number(paymentRequest.request_amount) * 100) !== Math.round(order.total * 100)) {
+    throw new HttpError(502, 'Xendit payment request does not match this order.')
+  }
+}
+
+function applyPaymentStatus(db, order, status, paymentId = null) {
+  const paymentStatus = xenditPaymentStatuses[status]
+  if (!paymentStatus) return
+  const paidAt = paymentStatus === 'Paid' ? new Date().toISOString() : null
+  db.prepare(`UPDATE orders SET payment_status = ?, payment_id = COALESCE(?, payment_id),
+    status = CASE WHEN ? = 'Paid' AND status != 'Cancelled' THEN 'Paid' ELSE status END,
+    paid_at = CASE WHEN ? = 'Paid' THEN COALESCE(paid_at, ?) ELSE paid_at END
+    WHERE reference = ? AND payment_request_id = ? AND payment_status != 'Paid'`)
+    .run(paymentStatus, paymentId, paymentStatus, paymentStatus, paidAt, order.reference, order.payment_request_id)
+}
+
+async function getXenditPaymentRequest(order, config, fetchImpl) {
+  const paymentRequest = await xenditRequest(`/v3/payment_requests/${encodeURIComponent(order.payment_request_id)}`, {
+    secretKey: config.secretKey,
+    baseUrl: config.baseUrl,
+  }, fetchImpl)
+  assertPaymentRequestMatches(order, paymentRequest)
+  return paymentRequest
 }
 
 async function syncPaymentStatus(db, order, config, fetchImpl) {
-  if (order.payment_status === 'Paid' || !order.checkout_session_id) return order
-  const response = await paymongoRequest(`/checkout_sessions/${encodeURIComponent(order.checkout_session_id)}`, {
-    secretKey: config.secretKey,
-  }, fetchImpl)
-  assertTestModeSession(response)
-  const session = response.data
-  const attributes = session.attributes
-  if (attributes.reference_number !== order.reference) throw new HttpError(502, 'Checkout session does not match this order.')
-  const payment = paidGcashPayment(session, Math.round(order.total * 100))
-  if (payment) {
-    const result = applyPaidSession(db, order, session)
-    if (result) {
-      return db.prepare('SELECT * FROM orders WHERE reference = ?').get(order.reference)
-    }
-  }
-  if (attributes.status === 'expired') {
-    db.prepare(`UPDATE orders SET payment_status = 'Expired' WHERE reference = ? AND payment_status != 'Paid'`).run(order.reference)
-  } else {
-    const payments = Array.isArray(attributes.payments) ? attributes.payments : []
-    if (payments.some((item) => item?.attributes?.status === 'failed')) {
-      db.prepare(`UPDATE orders SET payment_status = 'Failed' WHERE reference = ? AND payment_status != 'Paid'`).run(order.reference)
-    } else {
-      db.prepare(`UPDATE orders SET payment_status = 'Pending' WHERE reference = ? AND payment_status != 'Paid'`).run(order.reference)
-    }
-  }
+  if (order.payment_status === 'Paid' || !order.payment_request_id || !config.secretKey) return order
+  const paymentRequest = await getXenditPaymentRequest(order, config, fetchImpl)
+  applyPaymentStatus(db, order, paymentRequest.status, paymentRequest.latest_payment_id ?? paymentRequest.latest_payment?.payment_id)
   return db.prepare('SELECT * FROM orders WHERE reference = ?').get(order.reference)
+}
+
+function getRedirectUrl(paymentRequest) {
+  const actions = Array.isArray(paymentRequest.actions) ? paymentRequest.actions : []
+  const redirect = actions.find((action) => action?.type === 'REDIRECT_CUSTOMER' && action?.descriptor === 'WEB_URL')
+    ?? actions.find((action) => action?.type === 'REDIRECT_CUSTOMER')
+  const value = typeof redirect?.value === 'string' ? redirect.value : ''
+  let url
+  try {
+    url = new URL(value)
+  } catch {
+    throw new HttpError(502, 'Xendit did not return a valid GCash checkout URL.')
+  }
+  if (url.protocol !== 'https:' || url.username || url.password) {
+    throw new HttpError(502, 'Xendit did not return a secure GCash checkout URL.')
+  }
+  return url.href
+}
+
+async function withOrderLock(locks, reference, work) {
+  const previous = locks.get(reference) ?? Promise.resolve()
+  let release
+  const current = new Promise((resolveLock) => { release = resolveLock })
+  const tail = previous.then(() => current)
+  locks.set(reference, tail)
+  await previous
+  try {
+    return await work()
+  } finally {
+    release()
+    if (locks.get(reference) === tail) locks.delete(reference)
+  }
 }
 
 export function createPrintHubServer({
@@ -346,6 +385,7 @@ export function createPrintHubServer({
   const db = createDatabase(dbPath)
   const origin = normalizeAppBaseUrl(env.APP_BASE_URL)
   const isProduction = env.NODE_ENV === 'production'
+  const checkoutLocks = new Map()
 
   const server = createServer(async (request, response) => {
     let url
@@ -471,69 +511,84 @@ export function createPrintHubServer({
       if (method === 'POST' && path === '/api/payments/checkout') {
         checkOrigin(request, env)
         const body = await readJson(request)
-        const order = getCustomerOrder(db, String(body.reference ?? ''), body.contactNumber)
-        if (order.payment_status === 'Paid' || order.status !== 'Pending Payment') throw new HttpError(409, 'This order is not eligible for payment.')
-        if (!paymentConfig.secretKey) throw new HttpError(503, 'PayMongo test checkout is not configured yet.')
-        if (order.checkout_session_id && ['Pending', 'Failed'].includes(order.payment_status)) {
-          try {
-            const oldSession = await paymongoRequest(`/checkout_sessions/${encodeURIComponent(order.checkout_session_id)}`, {
-              secretKey: paymentConfig.secretKey,
-            }, fetchImpl)
-            assertTestModeSession(oldSession)
-            if (oldSession.data.attributes.status === 'active') {
-              const checkoutUrl = oldSession.data.attributes.checkout_url
-              if (!checkoutUrl || new URL(checkoutUrl).hostname !== 'checkout.paymongo.com') throw new HttpError(502, 'PayMongo returned an invalid checkout URL.')
-              jsonResponse(response, 200, { checkoutUrl, order: normalizeOrder(order) })
+        const reference = String(body.reference ?? '')
+        await withOrderLock(checkoutLocks, reference, async () => {
+          let order = getCustomerOrder(db, reference, body.contactNumber)
+          if (order.payment_status === 'Paid' || order.status !== 'Pending Payment') {
+            throw new HttpError(409, 'This order is not eligible for payment.')
+          }
+          if (!paymentConfig.secretKey) {
+            throw new HttpError(503, 'Xendit test checkout is not configured. Set XENDIT_SECRET_KEY to a Test Mode key.')
+          }
+
+          if (order.payment_request_id) {
+            const existing = await getXenditPaymentRequest(order, paymentConfig, fetchImpl)
+            applyPaymentStatus(db, order, existing.status, existing.latest_payment_id ?? existing.latest_payment?.payment_id)
+            if (existing.status === 'SUCCEEDED') throw new HttpError(409, 'This order has already been paid.')
+            if (existing.status === 'REQUIRES_ACTION') {
+              const checkoutUrl = getRedirectUrl(existing)
+              jsonResponse(response, 200, {
+                checkoutUrl,
+                order: normalizeOrder(db.prepare('SELECT * FROM orders WHERE reference = ?').get(order.reference)),
+              })
               return
             }
-          } catch (error) {
-            if (error instanceof HttpError && error.status < 500) throw error
+            if (!['FAILED', 'EXPIRED', 'CANCELED'].includes(existing.status)) {
+              throw new HttpError(409, 'The current Xendit payment is still processing. Refresh the payment status before retrying.')
+            }
+            db.prepare(`UPDATE orders SET payment_request_id = NULL, checkout_url = NULL, payment_create_key = NULL
+              WHERE reference = ? AND payment_request_id = ? AND payment_status != 'Paid'`)
+              .run(order.reference, order.payment_request_id)
+            order = db.prepare('SELECT * FROM orders WHERE reference = ?').get(order.reference)
           }
-        }
-        if (order.checkout_session_id) {
-          const previous = await paymongoRequest(`/checkout_sessions/${encodeURIComponent(order.checkout_session_id)}`, {
+
+          const idempotencyKey = order.payment_create_key || randomUUID()
+          if (!order.payment_create_key) {
+            db.prepare(`UPDATE orders SET payment_create_key = ?
+              WHERE reference = ? AND payment_request_id IS NULL AND payment_create_key IS NULL AND payment_status != 'Paid'`)
+              .run(idempotencyKey, order.reference)
+          }
+          order = db.prepare('SELECT * FROM orders WHERE reference = ?').get(order.reference)
+          if (order.payment_request_id || order.payment_status === 'Paid' || order.status !== 'Pending Payment') {
+            throw new HttpError(409, 'This order is already being checked out. Refresh the payment page and try again.')
+          }
+
+          const created = await xenditRequest('/v3/payment_requests', {
+            method: 'POST',
             secretKey: paymentConfig.secretKey,
-          }, fetchImpl)
-          assertTestModeSession(previous)
-          if (paidGcashPayment(previous.data, Math.round(order.total * 100))) {
-            applyPaidSession(db, order, previous.data)
-            throw new HttpError(409, 'This order has already been paid.')
-          }
-          if (previous.data.attributes.status !== 'expired') throw new HttpError(409, 'The current checkout is still active. Refresh the payment page and try again.')
-          db.prepare(`UPDATE orders SET payment_status = 'Expired' WHERE reference = ?`).run(order.reference)
-        }
-        const created = await paymongoRequest('/checkout_sessions', {
-          method: 'POST',
-          secretKey: paymentConfig.secretKey,
-          body: {
-            data: {
-              attributes: {
-                line_items: [{
-                  name: `${order.service} printing · ${order.paper_size} · ${order.color}`,
-                  amount: Math.round(order.unit_price * 100),
-                  currency: 'PHP',
-                  quantity: order.quantity,
-                }],
-                payment_method_types: ['gcash'],
-                reference_number: order.reference,
-                success_url: `${paymentConfig.appBaseUrl}/?payment=return&reference=${encodeURIComponent(order.reference)}`,
-                cancel_url: `${paymentConfig.appBaseUrl}/?payment=cancelled&reference=${encodeURIComponent(order.reference)}`,
-                metadata: { printHubReference: order.reference },
+            baseUrl: paymentConfig.baseUrl,
+            idempotencyKey: order.payment_create_key,
+            body: {
+              reference_id: order.reference,
+              type: 'PAY',
+              country: 'PH',
+              currency: 'PHP',
+              request_amount: order.total,
+              channel_code: 'GCASH',
+              channel_properties: {
+                success_return_url: `${paymentConfig.appBaseUrl}/?payment=return&reference=${encodeURIComponent(order.reference)}`,
+                failure_return_url: `${paymentConfig.appBaseUrl}/?payment=cancelled&reference=${encodeURIComponent(order.reference)}`,
               },
+              description: `${order.service} printing · ${order.paper_size} · ${order.color}`,
+              metadata: { printHubReference: order.reference },
             },
-          },
-        }, fetchImpl)
-        const sessionData = assertTestModeSession(created)
-        const checkoutUrl = sessionData.attributes.checkout_url
-        if (!sessionData.id || !checkoutUrl || new URL(checkoutUrl).hostname !== 'checkout.paymongo.com') {
-          throw new HttpError(502, 'PayMongo returned an invalid test checkout session.')
-        }
-        db.prepare(`UPDATE orders SET checkout_session_id = ?, checkout_url = ?, payment_status = 'Pending',
-          status = 'Pending Payment' WHERE reference = ? AND payment_status != 'Paid'`)
-          .run(sessionData.id, checkoutUrl, order.reference)
-        jsonResponse(response, 201, {
-          checkoutUrl,
-          order: normalizeOrder(db.prepare('SELECT * FROM orders WHERE reference = ?').get(order.reference)),
+          }, fetchImpl)
+          const paymentRequestId = created.payment_request_id
+          if (typeof paymentRequestId !== 'string' || !paymentRequestId) {
+            throw new HttpError(502, 'Xendit returned an invalid payment request.')
+          }
+          const checkoutUrl = getRedirectUrl(created)
+          assertPaymentRequestMatches({ ...order, payment_request_id: paymentRequestId }, created)
+          if (created.status !== 'REQUIRES_ACTION') {
+            throw new HttpError(502, 'Xendit did not return a payment request ready for GCash checkout.')
+          }
+          db.prepare(`UPDATE orders SET payment_request_id = ?, checkout_url = ?, payment_create_key = NULL,
+            payment_status = 'Pending' WHERE reference = ? AND payment_request_id IS NULL AND payment_status != 'Paid'`)
+            .run(paymentRequestId, checkoutUrl, order.reference)
+          jsonResponse(response, 201, {
+            checkoutUrl,
+            order: normalizeOrder(db.prepare('SELECT * FROM orders WHERE reference = ?').get(order.reference)),
+          })
         })
         return
       }
@@ -542,18 +597,26 @@ export function createPrintHubServer({
         checkOrigin(request, env)
         const body = await readJson(request)
         let order = getCustomerOrder(db, String(body.reference ?? ''), body.contactNumber)
-        if (order.checkout_session_id && order.payment_status !== 'Paid' && paymentConfig.secretKey) {
+        if (order.payment_request_id && order.payment_status !== 'Paid' && paymentConfig.secretKey) {
           order = await syncPaymentStatus(db, order, paymentConfig, fetchImpl)
         }
         jsonResponse(response, 200, { order: normalizeOrder(order) })
         return
       }
 
+      if (method === 'POST' && path === '/api/orders/track') {
+        checkOrigin(request, env)
+        const body = await readJson(request)
+        const order = getCustomerOrder(db, String(body.reference ?? ''), body.contactNumber)
+        jsonResponse(response, 200, { order: normalizeOrder(order) })
+        return
+      }
+
       if (method === 'POST' && path === '/api/payments/webhook') {
         const rawBody = await readBody(request)
-        if (!paymentConfig.webhookSecret) throw new HttpError(503, 'PayMongo test webhook verification is not configured.')
-        if (!verifyWebhookSignature(rawBody.toString('utf8'), request.headers['x-paymongo-signature'], paymentConfig.webhookSecret)) {
-          throw new HttpError(401, 'Invalid PayMongo webhook signature.')
+        if (!paymentConfig.webhookToken) throw new HttpError(503, 'Xendit webhook verification is not configured.')
+        if (!verifyCallbackToken(request.headers['x-callback-token'], paymentConfig.webhookToken)) {
+          throw new HttpError(401, 'Invalid Xendit webhook token.')
         }
         let event
         try {
@@ -561,56 +624,84 @@ export function createPrintHubServer({
         } catch {
           throw new HttpError(400, 'Webhook body must be valid JSON.')
         }
-        const eventAttributes = event?.data?.attributes
-        const eventType = eventAttributes?.type ?? event?.data?.type
-        const sessionData = eventAttributes?.data ?? event?.data?.data
-        if (!eventType || !sessionData?.id) {
+        const eventType = event?.event
+        const eventData = event?.data
+        if (!eventType || !eventData || typeof eventData !== 'object') {
           jsonResponse(response, 200, { received: true, ignored: true })
           return
         }
-        const eventId = String(event.data.id || createHash('sha256').update(rawBody).digest('hex'))
+        const eventId = String(event.id || `${eventType}:${eventData.payment_id || eventData.payment_request_id || createHash('sha256').update(rawBody).digest('hex')}`)
         if (db.prepare('SELECT 1 FROM webhook_events WHERE event_id = ?').get(eventId)) {
           jsonResponse(response, 200, { received: true, duplicate: true })
           return
         }
-        if (eventAttributes?.livemode === true || event.livemode === true || event.data.livemode === true || sessionData.attributes?.livemode === true) {
-          throw new HttpError(400, 'Live-mode PayMongo events are not accepted.')
-        }
-        const paymentEvent = [
-          'checkout_session.payment.paid',
-          'checkout_session.payment.failed',
-          'checkout_session.expired',
-        ].includes(eventType)
-        if (paymentEvent) {
-          const trusted = await paymongoRequest(`/checkout_sessions/${encodeURIComponent(sessionData.id)}`, {
-            secretKey: paymentConfig.secretKey,
-          }, fetchImpl)
-          const session = assertTestModeSession(trusted)
-          const reference = session.attributes.reference_number
-          const order = db.prepare('SELECT * FROM orders WHERE reference = ?').get(reference)
-          if (!order || order.checkout_session_id !== session.id) throw new HttpError(404, 'Webhook checkout session does not match an order.')
-          if (eventType === 'checkout_session.payment.paid') {
-            const paid = paidGcashPayment(session, Math.round(order.total * 100))
-            if (!paid) throw new HttpError(400, 'PayMongo session does not contain a matching successful GCash payment.')
-            applyPaidSession(db, order, session)
-          } else if (eventType === 'checkout_session.payment.failed') {
-            const payments = Array.isArray(session.attributes.payments) ? session.attributes.payments : []
-            if (payments.some((payment) => payment?.attributes?.status === 'failed')) {
-              db.prepare(`UPDATE orders SET payment_status = 'Failed'
-                WHERE reference = ? AND payment_status != 'Paid'`).run(order.reference)
-            }
-          } else if (session.attributes.status === 'expired') {
-            db.prepare(`UPDATE orders SET payment_status = 'Expired'
-              WHERE reference = ? AND payment_status != 'Paid'`).run(order.reference)
-          }
-        }
-        try {
-          db.prepare('INSERT INTO webhook_events (event_id, processed_at) VALUES (?, ?)').run(eventId, new Date().toISOString())
-        } catch (error) {
-          if (!db.prepare('SELECT 1 FROM webhook_events WHERE event_id = ?').get(eventId)) throw error
-          jsonResponse(response, 200, { received: true, duplicate: true })
+        const supportedEvents = ['payment.capture', 'payment.failure', 'payment_request.expiry']
+        if (!supportedEvents.includes(eventType)) {
+          jsonResponse(response, 200, { received: true, ignored: true })
           return
         }
+        if (!paymentConfig.secretKey) throw new HttpError(503, 'Xendit test payment verification is not configured.')
+
+        let verifiedPayment
+        let verifiedRequest
+        let paymentRequestId = String(eventData.payment_request_id || '')
+        let paymentId = null
+        if (eventType === 'payment.capture' || eventType === 'payment.failure') {
+          paymentId = String(eventData.payment_id || '')
+          if (!paymentId) throw new HttpError(400, 'Xendit payment notification has no payment ID.')
+          verifiedPayment = await xenditRequest(`/v3/payments/${encodeURIComponent(paymentId)}`, {
+            secretKey: paymentConfig.secretKey,
+            baseUrl: paymentConfig.baseUrl,
+          }, fetchImpl)
+          paymentRequestId = String(verifiedPayment.payment_request_id || '')
+          const expectedStatus = eventType === 'payment.capture' ? 'SUCCEEDED' : 'FAILED'
+          if (verifiedPayment.payment_id !== paymentId
+            || verifiedPayment.status !== expectedStatus
+            || verifiedPayment.channel_code !== 'GCASH'
+            || verifiedPayment.country !== 'PH'
+            || verifiedPayment.currency !== 'PHP'
+            || !paymentRequestId
+            || !eventData.payment_request_id
+            || eventData.payment_request_id !== paymentRequestId) {
+            throw new HttpError(400, 'Xendit payment notification does not match a confirmed GCash payment.')
+          }
+        } else {
+          paymentRequestId = String(eventData.payment_request_id || '')
+          if (!paymentRequestId) throw new HttpError(400, 'Xendit expiry notification has no payment request ID.')
+          const row = db.prepare('SELECT * FROM orders WHERE payment_request_id = ?').get(paymentRequestId)
+          if (!row) throw new HttpError(404, 'Xendit payment request does not match an order.')
+          verifiedRequest = await getXenditPaymentRequest(row, paymentConfig, fetchImpl)
+          if (verifiedRequest.status !== 'EXPIRED') {
+            throw new HttpError(409, 'Xendit payment request is not expired.')
+          }
+        }
+
+        const order = db.prepare('SELECT * FROM orders WHERE payment_request_id = ?').get(paymentRequestId)
+        if (!order) throw new HttpError(404, 'Xendit payment request does not match an order.')
+        if (verifiedPayment && (
+          verifiedPayment.reference_id !== order.reference
+          || verifiedPayment.request_amount === undefined
+          || Math.round(Number(verifiedPayment.request_amount) * 100) !== Math.round(order.total * 100)
+        )) {
+          throw new HttpError(400, 'Xendit payment amount does not match this order.')
+        }
+        if (verifiedRequest) assertPaymentRequestMatches(order, verifiedRequest)
+
+        db.exec('BEGIN IMMEDIATE')
+        try {
+          if (db.prepare('SELECT 1 FROM webhook_events WHERE event_id = ?').get(eventId)) {
+            db.exec('COMMIT')
+            jsonResponse(response, 200, { received: true, duplicate: true })
+            return
+          }
+          applyPaymentStatus(db, order, verifiedPayment?.status ?? verifiedRequest?.status, paymentId)
+          db.prepare('INSERT INTO webhook_events (event_id, processed_at) VALUES (?, ?)').run(eventId, new Date().toISOString())
+          db.exec('COMMIT')
+        } catch (error) {
+          db.exec('ROLLBACK')
+          throw error
+        }
+        console.info('Xendit payment event processed:', eventType, order.reference)
         jsonResponse(response, 200, { received: true })
         return
       }
@@ -700,18 +791,14 @@ export function createPrintHubServer({
   return server
 }
 
-loadEnvFile()
+loadRootEnv()
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
-  if (process.env.PAYMENT_ENVIRONMENT && process.env.PAYMENT_ENVIRONMENT !== 'test') {
-    throw new Error('PrintHub is test-mode only. Set PAYMENT_ENVIRONMENT=test.')
-  }
-  if (process.env.PAYMONGO_SECRET_KEY && !process.env.PAYMONGO_SECRET_KEY.startsWith('sk_test_')) {
-    throw new Error('Live PayMongo keys are not supported. Use an sk_test_ key.')
-  }
+  const paymentConfig = getPaymentConfig(process.env)
+  console.info(formatXenditConfiguration(paymentConfig, process.env.NODE_ENV === 'production' ? 'production' : 'development'))
   const port = Number(process.env.PORT || process.env.API_PORT || 3001)
-  const server = createPrintHubServer()
+  const server = createPrintHubServer({ env: process.env })
   server.listen(port, '0.0.0.0', () => {
-    console.log(`PrintHub test-mode server listening on port ${port}`)
+    console.log(`PrintHub development server listening on port ${port}`)
   })
 }

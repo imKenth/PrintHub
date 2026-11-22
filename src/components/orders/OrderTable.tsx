@@ -6,7 +6,7 @@ import { EmptyState, PaymentBadge, StatusBadge } from '../common/Primitives'
 import { quantityUnit } from '../../utils/format'
 
 const allStatuses: OrderStatus[] = ['Pending Payment', 'Paid', 'Processing', 'Ready for Pickup', 'Completed', 'Cancelled']
-const paymentStatuses: PaymentStatus[] = ['Unpaid', 'Pending', 'Paid', 'Failed', 'Expired', 'Refunded']
+const paymentStatuses: PaymentStatus[] = ['Unpaid', 'Pending', 'Paid', 'Failed', 'Expired', 'Cancelled', 'Refunded']
 
 export function OrderTable({
   orders,

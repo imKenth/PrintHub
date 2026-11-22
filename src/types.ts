@@ -1,7 +1,7 @@
 export type PrintService = 'Documents' | 'Photos' | 'Graphics' | 'Others'
 export type PrintColor = 'Black & White' | 'Color'
 export type OrderStatus = 'Pending Payment' | 'Paid' | 'Processing' | 'Ready for Pickup' | 'Completed' | 'Cancelled'
-export type PaymentStatus = 'Unpaid' | 'Pending' | 'Paid' | 'Failed' | 'Expired' | 'Refunded'
+export type PaymentStatus = 'Unpaid' | 'Pending' | 'Paid' | 'Failed' | 'Expired' | 'Cancelled' | 'Refunded'
 
 export interface PricingRule {
   id: string

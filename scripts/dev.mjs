@@ -1,8 +1,10 @@
 import { spawn } from 'node:child_process'
 import { resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { loadRootEnv } from '../server/env.mjs'
 
 const root = resolve(fileURLToPath(new URL('..', import.meta.url)))
+loadRootEnv()
 const processes = [
   spawn(process.execPath, ['--disable-warning=ExperimentalWarning', 'server/index.mjs'], {
     cwd: root,
