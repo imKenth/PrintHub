@@ -7,9 +7,10 @@ import { formatCurrency, getUnitPrice } from './pricing'
 import type { OrderStatus, PrintOrder, PricingRule, StaffMember } from './types'
 import { apiRequest, downloadOrderFile as downloadFile, fileToBase64 } from './services/api'
 import { initialForm, MAX_ORDER_QUANTITY, protectedPages, adminPages, landingSections, publicPages, type OrderForm, type Page } from './types/app'
+import { validateOrderForm } from './utils/validation'
 import { quantityUnit, smoothScrollTo } from './utils/format'
 import { HomePage } from './pages/HomePage'
-import { OrderPage } from './pages/OrderPage'
+import { OrderPage, type OrderPageHandle } from './pages/OrderPage'
 import { StaffLoginPage } from './pages/StaffLoginPage'
 import './App.css'
 
@@ -34,6 +35,9 @@ function App() {
   const checkoutLoading = checkoutPhase !== 'idle'
   const [orderStep, setOrderStep] = useState(1)
   const [formError, setFormError] = useState('')
+  const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({})
+  const [formSubmitted, setFormSubmitted] = useState(false)
+  const orderPageRef = useRef<OrderPageHandle | null>(null)
   const [uploadedFile, setUploadedFile] = useState<File | null>(null)
   const [automaticPageCount, setAutomaticPageCount] = useState(false)
   const [isReadingFile, setIsReadingFile] = useState(false)
@@ -281,6 +285,8 @@ function App() {
     setOrderStep(1)
     setAcceptedPrice(false)
     setFormError('')
+    setFieldErrors({})
+    setFormSubmitted(false)
     navigate('order')
   }
 
@@ -344,25 +350,68 @@ function App() {
     void handleFile(event.dataTransfer.files[0])
   }
 
-  function validateOrderDetails() {
-    if (!form.customerName.trim()) return 'Enter the name for this order.'
-    const digits = form.contactNumber.replace(/\D/g, '')
-    if (digits.length < 7 || digits.length > 15) return 'Enter a valid contact number (7–15 digits).'
-    if (form.email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(form.email)) return 'Enter a valid email address.'
-    if (!form.quantity || form.quantity < 1 || form.quantity > MAX_ORDER_QUANTITY) return `Quantity must be between 1 and ${MAX_ORDER_QUANTITY}.`
-    if (unitPrice === null) return 'This option is currently unavailable. Choose another print specification.'
-    return ''
+  function validateOrderFields(): Record<string, string> {
+    return validateOrderForm(form, unitPrice)
   }
+
+  function firstInvalidField(errors: Record<string, string>): string | undefined {
+    const priority: string[] = [
+      'customerName',
+      'contactNumber',
+      'email',
+      'service',
+      'paperSize',
+      'color',
+      'quantity',
+      'file',
+      'instructions',
+    ]
+    for (const field of priority) {
+      if (errors[field]) return field
+    }
+    return undefined
+  }
+
+  function focusFirstInvalid(errors: Record<string, string>) {
+    const field = firstInvalidField(errors)
+    if (!field) return
+    if (field === 'file') {
+      fileInput.current?.focus({ preventScroll: true })
+      fileInput.current?.scrollIntoView({ behavior: 'smooth', block: 'center' })
+    } else {
+      orderPageRef.current?.focusField(field)
+    }
+  }
+
+  const onFieldErrorChange = (field: string, error: string) => {
+    setFieldErrors((previous) => {
+      const next = { ...previous }
+      if (error) next[field] = error
+      else delete next[field]
+      return next
+    })
+  }
+
+  const onFieldTouched = () => {}
 
   function continueOrder() {
     setFormError('')
     if (orderStep === 1) {
-      const error = validateOrderDetails()
-      if (error) { setFormError(error); return }
+      const errors = validateOrderFields()
+      setFieldErrors(errors)
+      setFormSubmitted(true)
+      const first = firstInvalidField(errors)
+      if (first) { focusFirstInvalid(errors); return }
       setOrderStep(2)
     } else if (orderStep === 2) {
       if (isReadingFile) { setFormError('Wait for the PDF page count to finish reading.'); return }
-      if (!uploadedFile) { setFormError('Upload a file to continue.'); return }
+      if (!uploadedFile) {
+        setFormSubmitted(true)
+        setFieldErrors((previous) => ({ ...previous, file: 'Upload a file to continue.' }))
+        fileInput.current?.focus({ preventScroll: true })
+        fileInput.current?.scrollIntoView({ behavior: 'smooth', block: 'center' })
+        return
+      }
       setOrderStep(3)
     } else if (orderStep === 3) {
       setOrderStep(4)
@@ -394,13 +443,16 @@ function App() {
   async function submitOrder(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
     if (orderSubmitting) return
-    const detailError = validateOrderDetails()
-    if (detailError) {
-      setFormError(detailError)
+    const errors = validateOrderFields()
+    setFieldErrors(errors)
+    setFormSubmitted(true)
+    const first = firstInvalidField(errors)
+    if (first) {
+      focusFirstInvalid(errors)
       return
     }
-    if (!acceptedPrice || unitPrice === null || !uploadedFile) {
-      setFormError('Review the final price and accept it before submitting.')
+    if (!acceptedPrice || !uploadedFile) {
+      setFormError(!acceptedPrice ? 'Review the final price and accept it before submitting.' : 'Upload a file to continue.')
       return
     }
     setOrderSubmitting(true)
@@ -577,7 +629,7 @@ function App() {
     }} onScrollToSection={scrollToLandingSection} />
   }
   function renderOrder() {
-    return <OrderPage navigate={navigate} form={form} setForm={setForm} orderStep={orderStep} setOrderStep={setOrderStep} total={total} unitPrice={unitPrice} pricing={pricing} uploadedFile={uploadedFile} setUploadedFile={setUploadedFile} automaticPageCount={automaticPageCount} setAutomaticPageCount={setAutomaticPageCount} formError={formError} setFormError={setFormError} acceptedPrice={acceptedPrice} setAcceptedPrice={setAcceptedPrice} isReadingFile={isReadingFile} fileInput={fileInput} handleFile={handleFile} handleFileDrop={handleFileDrop} continueOrder={continueOrder} orderSubmitting={orderSubmitting} checkoutLoading={checkoutLoading} submitOrder={submitOrder} />
+    return <OrderPage ref={orderPageRef} navigate={navigate} form={form} setForm={setForm} orderStep={orderStep} setOrderStep={setOrderStep} total={total} unitPrice={unitPrice} pricing={pricing} uploadedFile={uploadedFile} setUploadedFile={setUploadedFile} automaticPageCount={automaticPageCount} setAutomaticPageCount={setAutomaticPageCount} formError={formError} setFormError={setFormError} acceptedPrice={acceptedPrice} setAcceptedPrice={setAcceptedPrice} isReadingFile={isReadingFile} fileInput={fileInput} handleFile={handleFile} handleFileDrop={handleFileDrop} continueOrder={continueOrder} orderSubmitting={orderSubmitting} checkoutLoading={checkoutLoading} submitOrder={submitOrder} fieldErrors={fieldErrors} submitted={formSubmitted} onFieldErrorChange={onFieldErrorChange} onFieldTouched={onFieldTouched} />
   }
   function renderConfirmation() {
     if (!confirmedOrder) return <main className="standalone-page"><EmptyState title="No recent order found" description="Start a new order to receive a reference code." action={<Button onClick={startOrder}>Start an order</Button>} /></main>
@@ -733,9 +785,9 @@ function App() {
     const isAdminOnly = adminPages.includes(page)
     const pageTitle = page === 'dashboard' ? 'Dashboard' : page === 'orders' ? 'Orders' : page === 'history' ? 'Order history' : page === 'pricing' ? 'Pricing settings' : page === 'staff' ? 'Staff access' : 'Order details'
     return <div className={`staff-app${mobileNavOpen ? ' nav-open' : ''}`}>
-      <aside className="sidebar"><div className="sidebar-brand"><button onClick={() => navigate('dashboard')}><Logo /></button><button className="sidebar-close" onClick={() => setMobileNavOpen(false)} aria-label="Close menu"><Icon name="close" /></button></div><div className="sidebar-label">WORKSPACE</div><nav className="sidebar-nav" aria-label="Staff navigation">{navItems.map((item) => <button key={item.page} className={`sidebar-link${page === item.page || (page === 'order-detail' && item.page === 'orders') ? ' active' : ''}`} onClick={() => navigate(item.page)}><Icon name={item.icon} size={19} /><span>{item.label}</span>{item.page === 'orders' && <span className="nav-count">{orders.filter((order) => order.status === 'Pending Payment').length}</span>}</button>)}</nav><div className="sidebar-bottom"><div className="sidebar-help"><span className="help-avatar"><Icon name="heart" size={17} /></span><b>Need a hand?</b><span>Your shop team is here to help.</span></div><button className="sidebar-link logout-link" onClick={logout}><Icon name="logout" size={19} /><span>Sign out</span></button><span className="sidebar-version">PrintHub · TEST workspace</span></div></aside>
+      <aside className="sidebar"><div className="sidebar-brand"><button onClick={() => navigate('dashboard')}><Logo /></button><button className="sidebar-close" onClick={() => setMobileNavOpen(false)} aria-label="Close menu"><Icon name="close" /></button></div><div className="sidebar-label">WORKSPACE</div><nav className="sidebar-nav" aria-label="Staff navigation">{navItems.map((item) => <button key={item.page} className={`sidebar-link${page === item.page || (page === 'order-detail' && item.page === 'orders') ? ' active' : ''}`} onClick={() => navigate(item.page)}><Icon name={item.icon} size={19} /><span>{item.label}</span>{item.page === 'orders' && <span className="nav-count">{orders.filter((order) => order.status === 'Pending Payment').length}</span>}</button>)}</nav><div className="sidebar-bottom"><div className="sidebar-help"><span className="help-avatar"><Icon name="heart" size={17} /></span><b>Need a hand?</b><span>Your shop team is here to help.</span></div><button className="sidebar-link logout-link"  onClick={() => { if (window.confirm("Are you sure you want to sign out?")) { logout(); } }}><Icon name="logout" size={19} /><span>Sign out</span></button><span className="sidebar-version">PrintHub · TEST workspace</span></div></aside>
       {mobileNavOpen && <button className="nav-backdrop" aria-label="Close navigation" onClick={() => setMobileNavOpen(false)} />}
-      <main className="staff-main"><header className="staff-header"><div className="staff-title-wrap"><button className="mobile-menu" onClick={() => setMobileNavOpen(true)} aria-label="Open navigation"><Icon name="menu" /></button><div><span className="header-kicker">PRINT SHOP WORKSPACE</span><h1>{pageTitle}</h1></div></div><div className="staff-user"><span className="user-avatar">{currentUser?.name.slice(0, 1).toUpperCase() ?? 'M'}</span><span><b>{currentUser?.name}</b><small>{currentUser?.role}</small></span><button className="user-menu-button" onClick={logout} aria-label="Sign out"><Icon name="logout" size={17} /></button></div></header>
+      <main className="staff-main"><header className="staff-header"><div className="staff-title-wrap"><button className="mobile-menu" onClick={() => setMobileNavOpen(true)} aria-label="Open navigation"><Icon name="menu" /></button><div><span className="header-kicker">PRINT SHOP WORKSPACE</span><h1>{pageTitle}</h1></div></div><div className="staff-user"><span className="user-avatar">{currentUser?.name.slice(0, 1).toUpperCase() ?? 'M'}</span><span><b>{currentUser?.name}</b><small>{currentUser?.role}</small></span><button className="user-menu-button" onClick={() => { if (window.confirm("Are you sure you want to sign out?")) { logout(); } }} aria-label="Sign out"><Icon name="logout" size={17} /></button></div></header>
         <div className="staff-content"><div className="demo-notice"><Icon name="info" size={16} /><span><b>Xendit TEST mode</b> — orders and pricing are stored by the local API; no real payments are processed.</span></div>
           {page === 'dashboard' && renderDashboard()}
           {page === 'orders' && <section className="content-card"><div className="content-card-heading"><div><h2>Incoming orders</h2><p>Review customer requests and manage their progress.</p></div><Badge tone="pink">{orders.filter((order) => order.status === 'Pending Payment').length} need payment</Badge></div><OrderTable orders={orders} onView={openOrder} /></section>}
@@ -814,3 +866,4 @@ function App() {
 }
 
 export default App
+

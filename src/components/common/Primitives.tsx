@@ -37,12 +37,14 @@ export function Field({
   required,
   hint,
   error,
+  errorId,
   children,
 }: {
   label: string
   required?: boolean
   hint?: string
   error?: string
+  errorId?: string
   children: ReactNode
 }) {
   return (
@@ -50,7 +52,7 @@ export function Field({
       <span className="field-label">{label}{required && <span className="required-mark"> *</span>}</span>
       {children}
       {hint && <span className="field-hint">{hint}</span>}
-      {error && <span className="field-error">{error}</span>}
+      {error && <span className="field-error" id={errorId}>{error}</span>}
     </label>
   )
 }
