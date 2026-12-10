@@ -1,0 +1,594 @@
+{
+  "nodes": [
+    {
+      "id": "readme",
+      "label": "PrintHub README",
+      "file_type": "document",
+      "source_file": "C:\\Users\\Raii\\PrintHub\\README.md",
+      "source_location": null,
+      "source_url": null,
+      "captured_at": null,
+      "author": null,
+      "contributor": null
+    },
+    {
+      "id": "docs_xendit_setup",
+      "label": "Xendit GCash TEST mode setup documentation",
+      "file_type": "document",
+      "source_file": "C:\\Users\\Raii\\PrintHub\\docs\\XENDIT_SETUP.md",
+      "source_location": null,
+      "source_url": null,
+      "captured_at": null,
+      "author": null,
+      "contributor": null
+    },
+    {
+      "id": "index_html",
+      "label": "Index HTML entry point",
+      "file_type": "code",
+      "source_file": "C:\\Users\\Raii\\PrintHub\\index.html",
+      "source_location": null,
+      "source_url": null,
+      "captured_at": null,
+      "author": null,
+      "contributor": null
+    },
+    {
+      "id": "src_app_txt",
+      "label": "App text file (empty)",
+      "file_type": "code",
+      "source_file": "C:\\Users\\Raii\\PrintHub\\src\\App.txt",
+      "source_location": null,
+      "source_url": null,
+      "captured_at": null,
+      "author": null,
+      "contributor": null
+    },
+    {
+      "id": "src_assets_icons_svg",
+      "label": "Consolidated SVG icon symbols",
+      "file_type": "image",
+      "source_file": "C:\\Users\\Raii\\PrintHub\\src\\assets\\icons.svg",
+      "source_location": null,
+      "source_url": null,
+      "captured_at": null,
+      "author": null,
+      "contributor": null
+    },
+    {
+      "id": "src_assets_icons_arrow_svg",
+      "label": "Arrow icon SVG",
+      "file_type": "image",
+      "source_file": "C:\\Users\\Raii\\PrintHub\\src\\assets\\icons\\arrow.svg",
+      "source_location": null,
+      "source_url": null,
+      "captured_at": null,
+      "author": null,
+      "contributor": null
+    },
+    {
+      "id": "src_assets_icons_calendar_svg",
+      "label": "Calendar icon SVG",
+      "file_type": "image",
+      "source_file": "C:\\Users\\Raii\\PrintHub\\src\\assets\\icons\\calendar.svg",
+      "source_location": null,
+      "source_url": null,
+      "captured_at": null,
+      "author": null,
+      "contributor": null
+    },
+    {
+      "id": "src_assets_icons_check_svg",
+      "label": "Check icon SVG",
+      "file_type": "image",
+      "source_file": "C:\\Users\\Raii\\PrintHub\\src\\assets\\icons\\check.svg",
+      "source_location": null,
+      "source_url": null,
+      "captured_at": null,
+      "author": null,
+      "contributor": null
+    },
+    {
+      "id": "src_assets_icons_chevron_svg",
+      "label": "Chevron icon SVG",
+      "file_type": "image",
+      "source_file": "C:\\Users\\Raii\\PrintHub\\src\\assets\\icons\\chevron.svg",
+      "source_location": null,
+      "source_url": null,
+      "captured_at": null,
+      "author": null,
+      "contributor": null
+    },
+    {
+      "id": "src_assets_icons_clipboard_svg",
+      "label": "Clipboard icon SVG",
+      "file_type": "image",
+      "source_file": "C:\\Users\\Raii\\PrintHub\\src\\assets\\icons\\clipboard.svg",
+      "source_location": null,
+      "source_url": null,
+      "captured_at": null,
+      "author": null,
+      "contributor": null
+    },
+    {
+      "id": "src_assets_icons_clock_svg",
+      "label": "Clock icon SVG",
+      "file_type": "image",
+      "source_file": "C:\\Users\\Raii\\PrintHub\\src\\assets\\icons\\clock.svg",
+      "source_location": null,
+      "source_url": null,
+      "captured_at": null,
+      "author": null,
+      "contributor": null
+    },
+    {
+      "id": "src_assets_icons_download_svg",
+      "label": "Download icon SVG",
+      "file_type": "image",
+      "source_file": "C:\\Users\\Raii\\PrintHub\\src\\assets\\icons\\download.svg",
+      "source_location": null,
+      "source_url": null,
+      "captured_at": null,
+      "author": null,
+      "contributor": null
+    },
+    {
+      "id": "src_assets_icons_wallet_svg",
+      "label": "Wallet icon SVG (dollar/credit-card equivalent)",
+      "file_type": "image",
+      "source_file": "C:\\Users\\Raii\\PrintHub\\src\\assets\\icons\\wallet.svg",
+      "source_location": null,
+      "source_url": null,
+      "captured_at": null,
+      "author": null,
+      "contributor": null
+    },
+    {
+      "id": "src_assets_icons_filter_filter",
+      "label": "Filter Icon",
+      "file_type": "image",
+      "source_file": "C:\\Users\\Raii\\PrintHub\\src\\assets\\icons\\filter.svg",
+      "source_location": null,
+      "source_url": null,
+      "captured_at": null,
+      "author": null,
+      "contributor": null
+    },
+    {
+      "id": "src_assets_icons_folder_folder",
+      "label": "Folder Icon",
+      "file_type": "image",
+      "source_file": "C:\\Users\\Raii\\PrintHub\\src\\assets\\icons\\folder.svg",
+      "source_location": null,
+      "source_url": null,
+      "captured_at": null,
+      "author": null,
+      "contributor": null
+    },
+    {
+      "id": "src_assets_icons_grid_grid",
+      "label": "Grid Layout Icon",
+      "file_type": "image",
+      "source_file": "C:\\Users\\Raii\\PrintHub\\src\\assets\\icons\\grid.svg",
+      "source_location": null,
+      "source_url": null,
+      "captured_at": null,
+      "author": null,
+      "contributor": null
+    },
+    {
+      "id": "src_assets_icons_link_link",
+      "label": "Link Icon",
+      "file_type": "image",
+      "source_file": "C:\\Users\\Raii\\PrintHub\\src\\assets\\icons\\link.svg",
+      "source_location": null,
+      "source_url": null,
+      "captured_at": null,
+      "author": null,
+      "contributor": null
+    },
+    {
+      "id": "src_assets_icons_mail_mail",
+      "label": "Mail Icon",
+      "file_type": "image",
+      "source_file": "C:\\Users\\Raii\\PrintHub\\src\\assets\\icons\\mail.svg",
+      "source_location": null,
+      "source_url": null,
+      "captured_at": null,
+      "author": null,
+      "contributor": null
+    },
+    {
+      "id": "src_assets_icons_lock_lock",
+      "label": "Lock Icon",
+      "file_type": "image",
+      "source_file": "C:\\Users\\Raii\\PrintHub\\src\\assets\\icons\\lock.svg",
+      "source_location": null,
+      "source_url": null,
+      "captured_at": null,
+      "author": null,
+      "contributor": null
+    },
+    {
+      "id": "src_assets_icons_log_out_logout",
+      "label": "Logout Icon",
+      "file_type": "image",
+      "source_file": "C:\\Users\\Raii\\PrintHub\\src\\assets\\icons\\log-out.svg",
+      "source_location": null,
+      "source_url": null,
+      "captured_at": null,
+      "author": null,
+      "contributor": null
+    },
+    {
+      "id": "src_assets_icons_menu",
+      "label": "Menu Icon",
+      "file_type": "image",
+      "source_file": "C:\\Users\\Raii\\PrintHub\\src\\assets\\icons\\menu.svg",
+      "source_location": null,
+      "source_url": null,
+      "captured_at": null,
+      "author": null,
+      "contributor": null
+    },
+    {
+      "id": "src_assets_icons_message_square",
+      "label": "Message Square Icon",
+      "file_type": "image",
+      "source_file": "C:\\Users\\Raii\\PrintHub\\src\\assets\\icons\\message-square.svg",
+      "source_location": null,
+      "source_url": null,
+      "captured_at": null,
+      "author": null,
+      "contributor": null
+    },
+    {
+      "id": "src_assets_icons_minus",
+      "label": "Minus Icon",
+      "file_type": "image",
+      "source_file": "C:\\Users\\Raii\\PrintHub\\src\\assets\\icons\\minus.svg",
+      "source_location": null,
+      "source_url": null,
+      "captured_at": null,
+      "author": null,
+      "contributor": null
+    },
+    {
+      "id": "src_assets_icons_package",
+      "label": "Package Icon",
+      "file_type": "image",
+      "source_file": "C:\\Users\\Raii\\PrintHub\\src\\assets\\icons\\package.svg",
+      "source_location": null,
+      "source_url": null,
+      "captured_at": null,
+      "author": null,
+      "contributor": null
+    },
+    {
+      "id": "src_assets_icons_plus",
+      "label": "Plus Icon",
+      "file_type": "image",
+      "source_file": "C:\\Users\\Raii\\PrintHub\\src\\assets\\icons\\plus.svg",
+      "source_location": null,
+      "source_url": null,
+      "captured_at": null,
+      "author": null,
+      "contributor": null
+    },
+    {
+      "id": "src_assets_icons_printer_illustration",
+      "label": "Printer Illustration Icon",
+      "file_type": "image",
+      "source_file": "C:\\Users\\Raii\\PrintHub\\src\\assets\\icons\\printer-illustration.svg",
+      "source_location": null,
+      "source_url": null,
+      "captured_at": null,
+      "author": null,
+      "contributor": null
+    },
+    {
+      "id": "src_assets_icons_printhub",
+      "label": "PrintHub Logo Icon",
+      "file_type": "image",
+      "source_file": "C:\\Users\\Raii\\PrintHub\\src\\assets\\icons\\printhub.svg",
+      "source_location": null,
+      "source_url": null,
+      "captured_at": null,
+      "author": null,
+      "contributor": null
+    },
+    {
+      "id": "src_assets_icons_refresh",
+      "label": "Refresh Icon",
+      "file_type": "image",
+      "source_file": "C:\\Users\\Raii\\PrintHub\\src\\assets\\icons\\refresh.svg",
+      "source_location": null,
+      "source_url": null,
+      "captured_at": null,
+      "author": null,
+      "contributor": null
+    },
+    {
+      "id": "src_assets_icons_search",
+      "label": "Search Icon",
+      "file_type": "image",
+      "source_file": "C:\\Users\\Raii\\PrintHub\\src\\assets\\icons\\search.svg",
+      "source_location": null,
+      "source_url": null,
+      "captured_at": null,
+      "author": null,
+      "contributor": null
+    },
+    {
+      "id": "src_assets_icons_settings",
+      "label": "Settings Icon",
+      "file_type": "image",
+      "source_file": "C:\\Users\\Raii\\PrintHub\\src\\assets\\icons\\settings.svg",
+      "source_location": null,
+      "source_url": null,
+      "captured_at": null,
+      "author": null,
+      "contributor": null
+    },
+    {
+      "id": "src_assets_icons_save_result",
+      "label": "Save Result Icon",
+      "file_type": "image",
+      "source_file": "C:\\Users\\Raii\\PrintHub\\src\\assets\\icons\\save-result.svg",
+      "source_location": null,
+      "source_url": null,
+      "captured_at": null,
+      "author": null,
+      "contributor": null
+    },
+    {
+      "id": "src_assets_icons_trash",
+      "label": "Trash Icon",
+      "file_type": "image",
+      "source_file": "C:\\Users\\Raii\\PrintHub\\src\\assets\\icons\\trash.svg",
+      "source_location": null,
+      "source_url": null,
+      "captured_at": null,
+      "author": null,
+      "contributor": null
+    },
+    {
+      "id": "src_assets_icons_trend",
+      "label": "Trend Icon",
+      "file_type": "image",
+      "source_file": "C:\\Users\\Raii\\PrintHub\\src\\assets\\icons\\trend.svg",
+      "source_location": null,
+      "source_url": null,
+      "captured_at": null,
+      "author": null,
+      "contributor": null
+    },
+    {
+      "id": "src_assets_icons_upload",
+      "label": "Upload Icon",
+      "file_type": "image",
+      "source_file": "C:\\Users\\Raii\\PrintHub\\src\\assets\\icons\\upload.svg",
+      "source_location": null,
+      "source_url": null,
+      "captured_at": null,
+      "author": null,
+      "contributor": null
+    },
+    {
+      "id": "src_assets_icons_users",
+      "label": "Users Icon",
+      "file_type": "image",
+      "source_file": "C:\\Users\\Raii\\PrintHub\\src\\assets\\icons\\users.svg",
+      "source_location": null,
+      "source_url": null,
+      "captured_at": null,
+      "author": null,
+      "contributor": null
+    },
+    {
+      "id": "src_assets_icons_wallet",
+      "label": "Wallet Icon",
+      "file_type": "image",
+      "source_file": "C:\\Users\\Raii\\PrintHub\\src\\assets\\icons\\wallet.svg",
+      "source_location": null,
+      "source_url": null,
+      "captured_at": null,
+      "author": null,
+      "contributor": null
+    }
+  ],
+  "edges": [
+    {
+      "source": "index_html",
+      "target": "src_app_txt",
+      "relation": "references",
+      "confidence": "EXTRACTED",
+      "confidence_score": 1.0,
+      "source_file": "C:\\Users\\Raii\\PrintHub\\index.html",
+      "source_location": null,
+      "weight": 1.0
+    },
+    {
+      "source": "readme",
+      "target": "docs_xendit_setup",
+      "relation": "references",
+      "confidence": "EXTRACTED",
+      "confidence_score": 1.0,
+      "source_file": "C:\\Users\\Raii\\PrintHub\\README.md",
+      "source_location": null,
+      "weight": 1.0
+    },
+    {
+      "source": "src_assets_icons_folder_folder",
+      "target": "src_assets_icons_filter_filter",
+      "relation": "semantically_similar_to",
+      "confidence": "INFERRED",
+      "confidence_score": 0.75,
+      "source_file": "C:\\Users\\Raii\\PrintHub\\src\\assets\\icons\\folder.svg",
+      "source_location": null,
+      "weight": 1.0
+    },
+    {
+      "source": "src_assets_icons_grid_grid",
+      "target": "src_assets_icons_folder_folder",
+      "relation": "semantically_similar_to",
+      "confidence": "INFERRED",
+      "confidence_score": 0.75,
+      "source_file": "C:\\Users\\Raii\\PrintHub\\src\\assets\\icons\\grid.svg",
+      "source_location": null,
+      "weight": 1.0
+    },
+    {
+      "source": "src_assets_icons_lock_lock",
+      "target": "src_assets_icons_log_out_logout",
+      "relation": "semantically_similar_to",
+      "confidence": "INFERRED",
+      "confidence_score": 0.85,
+      "source_file": "C:\\Users\\Raii\\PrintHub\\src\\assets\\icons\\lock.svg",
+      "source_location": null,
+      "weight": 1.0
+    },
+    {
+      "source": "src_assets_icons_plus",
+      "target": "src_assets_icons_minus",
+      "relation": "semantically_similar_to",
+      "confidence": "INFERRED",
+      "confidence_score": 0.85,
+      "source_file": "C:\\Users\\Raii\\PrintHub\\src\\assets\\icons\\plus.svg",
+      "source_location": null,
+      "weight": 1.0
+    },
+    {
+      "source": "src_assets_icons_upload",
+      "target": "src_assets_icons_save_result",
+      "relation": "semantically_similar_to",
+      "confidence": "INFERRED",
+      "confidence_score": 0.75,
+      "source_file": "C:\\Users\\Raii\\PrintHub\\src\\assets\\icons\\upload.svg",
+      "source_location": null,
+      "weight": 1.0
+    },
+    {
+      "source": "src_assets_icons_printer_illustration",
+      "target": "src_assets_icons_printhub",
+      "relation": "semantically_similar_to",
+      "confidence": "INFERRED",
+      "confidence_score": 0.85,
+      "source_file": "C:\\Users\\Raii\\PrintHub\\src\\assets\\icons\\printer-illustration.svg",
+      "source_location": null,
+      "weight": 1.0
+    },
+    {
+      "source": "src_assets_icons_trash",
+      "target": "src_assets_icons_minus",
+      "relation": "semantically_similar_to",
+      "confidence": "INFERRED",
+      "confidence_score": 0.65,
+      "source_file": "C:\\Users\\Raii\\PrintHub\\src\\assets\\icons\\trash.svg",
+      "source_location": null,
+      "weight": 1.0
+    },
+    {
+      "source": "src_assets_icons_users",
+      "target": "src_assets_icons_message_square",
+      "relation": "semantically_similar_to",
+      "confidence": "INFERRED",
+      "confidence_score": 0.65,
+      "source_file": "C:\\Users\\Raii\\PrintHub\\src\\assets\\icons\\users.svg",
+      "source_location": null,
+      "weight": 1.0
+    },
+    {
+      "source": "src_assets_icons_refresh",
+      "target": "src_assets_icons_search",
+      "relation": "semantically_similar_to",
+      "confidence": "INFERRED",
+      "confidence_score": 0.55,
+      "source_file": "C:\\Users\\Raii\\PrintHub\\src\\assets\\icons\\refresh.svg",
+      "source_location": null,
+      "weight": 1.0
+    }
+  ],
+  "hyperedges": [
+    {
+      "id": "svg_icon_system",
+      "label": "SVG Icon System",
+      "nodes": [
+        "src_assets_icons_svg",
+        "src_assets_icons_arrow_svg",
+        "src_assets_icons_calendar_svg",
+        "src_assets_icons_check_svg",
+        "src_assets_icons_chevron_svg",
+        "src_assets_icons_clipboard_svg",
+        "src_assets_icons_clock_svg",
+        "src_assets_icons_download_svg",
+        "src_assets_icons_wallet_svg"
+      ],
+      "relation": "participate_in",
+      "confidence": "EXTRACTED",
+      "confidence_score": 1.0,
+      "source_file": "C:\\Users\\Raii\\PrintHub\\src\\assets\\icons.svg"
+    },
+    {
+      "id": "src_assets_icons_ui_icon_set",
+      "label": "UI Icon Set",
+      "nodes": [
+        "src_assets_icons_filter_filter",
+        "src_assets_icons_folder_folder",
+        "src_assets_icons_grid_grid",
+        "src_assets_icons_link_link",
+        "src_assets_icons_mail_mail",
+        "src_assets_icons_lock_lock",
+        "src_assets_icons_log_out_logout"
+      ],
+      "relation": "participate_in",
+      "confidence": "EXTRACTED",
+      "confidence_score": 1.0,
+      "source_file": "C:\\Users\\Raii\\PrintHub\\src\\assets\\icons\\filter.svg"
+    },
+    {
+      "id": "icon_set_navigation",
+      "label": "Navigation & UI Control Icons",
+      "nodes": [
+        "src_assets_icons_menu",
+        "src_assets_icons_search",
+        "src_assets_icons_settings",
+        "src_assets_icons_refresh"
+      ],
+      "relation": "participate_in",
+      "confidence": "INFERRED",
+      "confidence_score": 0.75,
+      "source_file": "C:\\Users\\Raii\\PrintHub\\src\\assets\\icons\\menu.svg"
+    },
+    {
+      "id": "icon_set_content_actions",
+      "label": "Content Action Icons",
+      "nodes": [
+        "src_assets_icons_plus",
+        "src_assets_icons_minus",
+        "src_assets_icons_trash",
+        "src_assets_icons_upload",
+        "src_assets_icons_save_result"
+      ],
+      "relation": "participate_in",
+      "confidence": "INFERRED",
+      "confidence_score": 0.75,
+      "source_file": "C:\\Users\\Raii\\PrintHub\\src\\assets\\icons\\plus.svg"
+    },
+    {
+      "id": "icon_set_communication_social",
+      "label": "Communication & Social Icons",
+      "nodes": [
+        "src_assets_icons_message_square",
+        "src_assets_icons_users",
+        "src_assets_icons_package"
+      ],
+      "relation": "participate_in",
+      "confidence": "INFERRED",
+      "confidence_score": 0.75,
+      "source_file": "C:\\Users\\Raii\\PrintHub\\src\\assets\\icons\\message-square.svg"
+    }
+  ],
+  "input_tokens": 0,
+  "output_tokens": 0
+}
