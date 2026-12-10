@@ -1150,6 +1150,32 @@ select.input {
   font-size: 10px;
 }
 
+/* Invalid field states — applied when a field fails validation and the user
+   has interacted with it (or the form was submitted). */
+.input[aria-invalid="true"],
+select.input[aria-invalid="true"],
+textarea.input[aria-invalid="true"] {
+  border-color: #d2355f;
+  box-shadow: 0 0 0 3px rgba(210, 53, 95, 0.10);
+}
+
+.input[aria-invalid="true"]:focus {
+  border-color: #d2355f;
+  box-shadow: 0 0 0 3px rgba(210, 53, 95, 0.16);
+}
+
+.input[aria-invalid="true"]::placeholder {
+  color: #d2355f;
+}
+
+.choice-button[aria-invalid="true"] {
+  border-color: #d2355f;
+}
+
+.field-invalid {
+  border-color: #d2355f;
+}
+
 .choice-row {
   display: grid;
   grid-template-columns: 1fr 1fr;
